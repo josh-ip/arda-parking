@@ -1,0 +1,295 @@
+import { refreshAlerts } from './alerts.mjs'
+import { today, clock, shift, plan, directions } from './parking.mjs'
+import { createMap } from './map.mjs'
+
+const $ = (id) => document.getElementById(id)
+const icon = (name) => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>'
+const format = (date, options) =>
+  new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(date))
+const weekday = (date) => format(date, { weekday: 'short' })
+const short = (date) => format(date, { month: 'short', day: 'numeric' })
+const parseTime = (input) => +input.slice(0, 2) * 60 + +input.slice(3)
+const inputTime = (n) =>
+  String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
+const escape = (str) =>
+  String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+const street = (name) => {
+  const suffix = { 'Clinton Park': '', Cunningham: ' Pl', 'Rosa Parks': ' Ln' }
+  const avenue = [
+    'South Van Ness',
+    'Treat',
+    'Potrero',
+    'San Jose',
+    'San Bruno',
+    'Duboce',
+    'Julian',
+    'Ramona',
+  ]
+  return escape(name) + (suffix[name] ?? (avenue.includes(name) ? ' Ave' : ' St'))
+}
+const between = (f) => escape(f.a) + ' – ' + escape(f.b)
+const status = (zone) => 'Sweep ends ' + clock(zone.swept)
+const hours = (zone) =>
+  (zone.from ? clock(zone.from) : 'Midnight') +
+  ' – ' +
+  (zone.until === 1440 ? 'midnight' : clock(zone.until))
+let data,
+  map,
+  results,
+  date = today(),
+  arrive = 480,
+  leave = 1080,
+  mode = 'sweep',
+  initial = date
+
+function go(point, label, full = false) {
+  return (
+    '<a class="go" href="' +
+    directions(data, point) +
+    '" aria-label="Google Maps directions to ' +
+    label +
+    '" target="_blank" rel="noopener noreferrer">' +
+    icon('go') +
+    (full ? 'Open in Google Maps' : 'Maps') +
+    '</a>'
+  )
+}
+
+function row(f, i, rank = true) {
+  const title = street(f.street)
+  return (
+    '<div class="row ' +
+    (f.swept ? 'blue' : '') +
+    '"><button data-face="' +
+    results.faces.indexOf(f) +
+    '"><span class="rank">' +
+    (rank ? i + 1 : '') +
+    '</span>' +
+    '<span class="words"><span class="title">' +
+    title +
+    '</span><span class="cross">' +
+    between(f) +
+    ' · ' +
+    f.side +
+    ' side</span>' +
+    '<span class="meta"><span class="badge">' +
+    (f.swept ? status(f) : '~' + f.nearby + ' spaces nearby') +
+    '</span><span>' +
+    icon('walk') +
+    f.walk +
+    ' min</span></span></span></button>' +
+    go(f.point, title + ' between ' + escape(f.a) + ' and ' + escape(f.b)) +
+    '</div>'
+  )
+}
+function closeDetail() {
+  $('detail').hidden = true
+  map.select(null)
+}
+function select(face, zone, point = zone?.point, near = '') {
+  map.select({ face, zone, point })
+  const detail = $('detail')
+  detail.hidden = false
+  const label = face ? street(face.street) : 'Dropped pin'
+  detail.innerHTML =
+    '<button class="round" id="dismiss" aria-label="Clear pin">' +
+    icon('close') +
+    '</button><span class="title">' +
+    label +
+    '</span>' +
+    (face
+      ? '<span class="cross">' +
+        between(face) +
+        ' · ' +
+        face.side +
+        ' side</span><span class="meta ' +
+        (zone.swept ? 'blue' : '') +
+        '"><span class="badge">' +
+        (zone.swept ? status(zone) : 'Free') +
+        '</span>' +
+        (zone.swept ? 'Free ' : '') +
+        hours(zone) +
+        '</span>'
+      : '<span class="cross">' +
+        (near ? 'Near ' + escape(near) + ' · ' : '') +
+        'Parking unverified here</span>') +
+    go(point, label, true)
+  $('dismiss').onclick = closeDetail
+  if (!document.body.classList.contains('full') && innerWidth < 760) {
+    const box = $('map').getBoundingClientRect()
+    if (box.top < 0 || box.bottom > innerHeight) $('map').scrollIntoView({ block: 'center' })
+  }
+}
+
+function render() {
+  results = plan(data, date, arrive, leave, mode)
+  const local = date === today()
+  $('date').querySelector('span').textContent = (local ? 'Today' : weekday(date)) + ', ' + short(date)
+  $('time').querySelector('span').textContent = clock(arrive) + ' – ' + clock(leave)
+  $('day').textContent = weekday(date) + ' · ' + clock(arrive) + ' – ' + clock(leave)
+  $('sweep').setAttribute('aria-pressed', String(mode === 'sweep'))
+  $('dense').setAttribute('aria-pressed', String(mode === 'dense'))
+  const notes = []
+  if (data.failed) notes.push('Permit check unavailable. Using the ' + data.checked + ' snapshot.')
+  if (results.day.full || results.day.daytime || results.day.possible)
+    notes.push('Holiday schedule. Check posted signs and the SFMTA calendar.')
+  if (date > shift(data.asOf, 60) || date < data.asOf)
+    notes.push('Outside the current data window. Treat these as estimates only.')
+  if (!results.faces.some((f) => f.swept) && mode === 'sweep')
+    notes.push('No recent sweeps for this arrival. Ranked by nearby spaces.')
+  $('notice').textContent = notes.join(' ')
+  $('notice').hidden = !notes.length
+  $('picks').innerHTML =
+    results.picks.map((f, i) => row(f, i)).join('') ||
+    '<p class="foot">No matching blocks. Try changing your hours.</p>'
+  $('browse').hidden = !results.faces.length
+  $('browse').textContent =
+    'See all ' + new Set(results.faces.map((f) => f.id)).size + ' matching blocks'
+  $('foot').textContent =
+    'Tap anywhere to drop a pin. Nearby counts estimate total spaces within 150 m. Check signs and availability.'
+  $('detail').hidden = true
+  map.update(results)
+}
+function openEditor() {
+  $('dateInput').value = date
+  $('arrival').value = inputTime(arrive)
+  $('departure').value = inputTime(leave)
+  $('plan').querySelector('.validation').textContent = ''
+  $('plan').showModal()
+}
+
+function search() {
+  const query = $('search').value.toLowerCase().trim()
+  const items = results.faces
+    .filter((f) => [f.street, f.a, f.b].some((s) => s.toLowerCase().includes(query)))
+    .sort((a, b) => a.walk - b.walk || b.spaces - a.spaces)
+  $('matches').innerHTML = items.map((f, i) => row(f, i, false)).join('') || '<p>No matching blocks.</p>'
+}
+function toggleMap() {
+  const full = document.body.classList.toggle('full')
+  $('expandMap').innerHTML = icon(full ? 'close' : 'expand')
+  $('expandMap').setAttribute('aria-label', full ? 'Collapse map' : 'Expand map')
+}
+
+async function init() {
+  const load = async (name) => {
+    const r = await fetch('./data/' + name + '.json')
+    if (!r.ok) throw Error(name + ' failed to load')
+    return r.json()
+  }
+  const [snapshot, base] = await Promise.all([load('parking'), load('streets')])
+  data = snapshot
+  function describeSources() {
+    $('sources').textContent =
+      'Curb rules as of ' +
+      data.asOf +
+      '. Street-use permits and closures checked ' +
+      data.checked +
+      '. Temporary changes may be missing.'
+  }
+  describeSources()
+  map = createMap($('map'), base, select)
+  $('date').onclick = $('time').onclick = openEditor
+  $('help').onclick = () => $('about').showModal()
+  $('browse').onclick = () => {
+    $('search').value = ''
+    search()
+    $('all').showModal()
+    $('all').scrollTop = 0
+  }
+  $('search').oninput = search
+  for (const el of document.querySelectorAll('[data-close]'))
+    el.onclick = () => el.closest('dialog').close()
+  for (const el of document.querySelectorAll('[data-add]'))
+    el.onclick = () => {
+      $('dateInput').value = shift(today(), Number(el.dataset.add))
+    }
+  $('plan').querySelector('form').onsubmit = (e) => {
+    e.preventDefault()
+    const a = parseTime($('arrival').value),
+      b = parseTime($('departure').value)
+    if (!(a < b)) {
+      $('plan').querySelector('.validation').textContent = 'Choose a later departure on the same day.'
+      return
+    }
+    arrive = a
+    leave = b
+    date = $('dateInput').value
+    $('plan').close()
+    render()
+  }
+  for (const id of ['picks', 'matches'])
+    $(id).onclick = (e) => {
+      const el = e.target.closest('[data-face]')
+      if (!el) return
+      const f = results.faces[+el.dataset.face]
+      $('all').close()
+      select(f, f.zones[0])
+      $('detail').querySelector('a').focus({ preventScroll: true })
+    }
+  for (const id of ['sweep', 'dense'])
+    $(id).onclick = () => {
+      mode = id
+      render()
+    }
+  $('home').onclick = () => {
+    closeDetail()
+    map.fit()
+  }
+  $('zoomIn').onclick = () => map.zoom(1.5)
+  $('zoomOut').onclick = () => map.zoom(1 / 1.5)
+  $('expandMap').onclick = toggleMap
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (!$('detail').hidden) closeDetail()
+      else if (document.body.classList.contains('full')) toggleMap()
+    }
+  })
+  async function checkAlerts() {
+    if (data.checked === today()) return
+    try {
+      const fresh = await refreshAlerts()
+      data.alerts = fresh
+      data.checked = today()
+      data.failed = false
+      describeSources()
+    } catch {
+      data.failed = true
+    }
+    // Keep an active pin in place and avoid moving buttons mid-interaction.
+    const updated = plan(data, date, arrive, leave, mode)
+    const keys = (r) => r.faces.map((f) => f.id + f.side).join(',')
+    if (keys(updated) !== keys(results)) {
+      if (!$('detail').hidden || $('all').open) {
+        $('notice').hidden = false
+        $('notice').textContent = 'New permit information. Refresh to check your selection.'
+        return
+      }
+      render()
+    } else if (data.failed) {
+      $('notice').hidden = false
+      $('notice').textContent += ' Permit check unavailable. Using the ' + data.checked + ' snapshot.'
+    }
+  }
+  function rollover() {
+    const current = today()
+    if (current !== initial) {
+      if (date === initial) date = current
+      initial = current
+      render()
+      checkAlerts()
+    }
+  }
+  document.addEventListener('visibilitychange', rollover)
+  setInterval(rollover, 60000)
+  render()
+  checkAlerts()
+}
+init().catch((e) => {
+  console.error(e)
+  $('picks').textContent = 'Couldn’t load the map. Check your connection and reload.'
+})

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Park near Arda · San Francisco</title>
+    <link rel="icon" href="./icon.svg" />
+    <link rel="preload" href="./font/dm.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="./data/parking.json" as="fetch" crossorigin />
+    <link rel="stylesheet" href="./app.css" />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 16v-5m0-3h.01" />
+      </symbol>
+      <symbol id="calendar" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="16" rx="3" />
+        <path d="M7 3v4m10-4v4M3 10h18" />
+      </symbol>
+      <symbol id="clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v6l4 2" />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></symbol>
+      <symbol id="target" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7" />
+        <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+        <circle cx="12" cy="12" r="1" />
+      </symbol>
+      <symbol id="go" viewBox="0 0 24 24">
+        <path d="m21 3-7.4 18-3.1-7.5L3 10.4Z" fill="currentColor" />
+      </symbol>
+      <symbol id="walk" viewBox="0 0 24 24">
+        <circle cx="14" cy="4" r="1.7" />
+        <path d="m6 13 1-4 5-2 3 4 4 1m-7-5-2 7 5 3 1 5m-6-8-2 5-4 2" />
+      </symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+      <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="pin" viewBox="0 0 24 24">
+        <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z" />
+        <circle cx="12" cy="10" r="2.5" />
+      </symbol>
+    </svg>
+    <main>
+      <header>
+        <div class="brand">
+          <img src="./icon.svg" width="42" height="42" alt="" />
+          <div>
+            <h1>Park near Arda</h1>
+            <p>430 Shotwell St · San Francisco</p>
+          </div>
+          <button class="round" id="help" aria-label="About the parking guide">
+            <svg><use href="#info" /></svg>
+          </button>
+        </div>
+        <div class="filters">
+          <button id="date" aria-label="Change parking date">
+            <svg><use href="#calendar" /></svg><span>Today</span><svg><use href="#down" /></svg>
+          </button>
+          <button id="time" aria-label="Change parking hours">
+            <svg><use href="#clock" /></svg><span>8 AM – 6 PM</span><svg><use href="#down" /></svg>
+          </button>
+        </div>
+      </header>
+      <section class="map" aria-label="Interactive parking map">
+        <canvas
+          id="map"
+          aria-label="Drag to pan, pinch to zoom or tap anywhere to drop a pin. Use the list for keyboard navigation."
+        ></canvas>
+        <div class="tools">
+          <button id="expandMap" aria-label="Expand map">
+            <svg><use href="#expand" /></svg>
+          </button>
+          <button id="home" aria-label="Show Arda and top picks">
+            <svg><use href="#target" /></svg>
+          </button>
+          <div class="zoom">
+            <button id="zoomIn" aria-label="Zoom in">
+              <svg><use href="#plus" /></svg></button
+            ><button id="zoomOut" aria-label="Zoom out">
+              <svg><use href="#minus" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="blue"></i>After sweep</span><span><i></i>Free</span>
+        </div>
+        <span class="credit">DataSF</span>
+        <div id="detail" hidden role="region" aria-label="Selected location" aria-live="polite"></div>
+      </section>
+      <section id="results">
+        <div class="heading">
+          <h2>Best blocks</h2>
+          <span id="day" aria-live="polite"></span>
+        </div>
+        <div class="switch" role="group" aria-label="Ranking preference">
+          <button id="sweep" aria-pressed="true">Sweep first</button
+          ><button id="dense" aria-pressed="false">Most spaces</button>
+        </div>
+        <p id="notice" hidden></p>
+        <div id="picks" aria-live="polite">Checking curb rules…</div>
+        <p class="foot" id="foot">Tap any block to drop a pin. Check signs before parking.</p>
+        <button id="browse" hidden>All matching blocks</button>
+      </section>
+    </main>
+    <dialog id="plan">
+      <form>
+        <div class="heading">
+          <h2>Plan your stay</h2>
+          <button class="round" formnovalidate type="button" data-close aria-label="Close">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <div class="quick">
+          <button type="button" data-add="0">Today</button
+          ><button type="button" data-add="1">Tomorrow</button>
+        </div>
+        <label>Date in San Francisco<input type="date" required id="dateInput" /></label>
+        <div class="times">
+          <label>Arrive<input id="arrival" type="time" required /></label
+          ><label>Leave<input id="departure" type="time" required /></label>
+        </div>
+        <p class="validation" role="alert"></p>
+        <button class="primary" type="submit">Show free blocks</button>
+      </form>
+    </dialog>
+    <dialog id="about">
+      <div class="heading">
+        <h2>How to use the map</h2>
+        <button class="round" data-close aria-label="Close">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <p>
+        <b>Every colored stretch</b> has general parking for your entire stay, according to the city’s
+        published schedule. No payment or residential permit should be needed. Check the exact curb,
+        driveways and temporary signs when you arrive.
+      </p>
+      <p>
+        <i class="blue"></i> <b>After sweep</b> means both city schedules show cleaning ending that
+        morning, at arrival or up to an hour before. It doesn’t confirm that the truck passed.
+      </p>
+      <p>
+        <i></i> <b>Free</b> means the same parking rules fit without a recent sweep. The opposite side
+        can have different rules. Zoom in to see both.
+      </p>
+      <p>
+        <b>Sweep first</b> favors recent sweeps and saves the second pick for a dense backup.
+        <b>Most spaces</b> ranks by estimated spaces on that side and within 150 m, favoring a short walk
+        to Arda. Walking times are approximate.
+      </p>
+      <p>
+        Tap a line for side and hours, or tap elsewhere to navigate to a pin. A pin alone says nothing
+        about parking. Tap the navigation arrow to open Google Maps.
+      </p>
+      <p>
+        <b>Does sweeping help?</b> For an 8 AM–6 PM stay, 36 of 40 weekdays in the
+        <a href="https://github.com/josh-ip/arda-parking/blob/main/docs/sweeping.md"
+          >eight-week comparison</a
+        >
+        had a nearby sweep ending at 8 AM. Vacancies aren’t tracked.
+      </p>
+      <p id="sources"></p>
+      <p>
+        <a href="https://www.sfmta.com/digital-curb">SFMTA Digital Curb</a> ·
+        <a href="https://data.sf.gov/d/yhqp-riqs">Street cleaning</a> ·
+        <a href="https://www.sfmta.com/getting-around/drive-park/holiday-enforcement-schedule"
+          >Holiday schedule</a
+        >
+      </p>
+    </dialog>
+    <dialog id="all">
+      <div class="heading">
+        <h2>All matching blocks</h2>
+        <button class="round" data-close aria-label="Close">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <input type="search" id="search" placeholder="Street or cross street" aria-label="Find a street" />
+      <div id="matches"></div>
+    </dialog>
+    <noscript>Enable JavaScript to see parking for your date.</noscript>
+  </body>
+</html>
