@@ -4,7 +4,10 @@ const sf = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
 })
-export const today = (now = new Date()) => sf.format(now)
+export function today(now = new Date()) {
+  const parts = Object.fromEntries(sf.formatToParts(now).map(({ type, value }) => [type, value]))
+  return [parts.year, parts.month, parts.day].join('-')
+}
 export const shift = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
 export const clock = (mins) => {
   const h = Math.floor(mins / 60)

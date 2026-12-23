@@ -244,8 +244,21 @@ export function createMap(canvas, base, onSelect) {
     } else circle(0, -23, 6, 'white')
     ctx.restore()
   }
+  function flush() {
+    if (frame) {
+      cancelAnimationFrame(frame)
+      paint()
+    }
+  }
   function tap(p) {
-    const marker = markers.find((m) => distance([m.p[0], m.p[1] - 21], p) < 21)
+    // Recenter and the next tap can both arrive before the next frame on iOS.
+    flush()
+    const marker = markers.find(
+      (m) =>
+        (!selection || distance(project(selection.point), m.p) >= 42) &&
+        distance([m.p[0], m.p[1] - 21], p) < 21,
+    )
+
     if (marker) return onSelect(marker.f, marker.f.zones[0])
     const nearest = lines.map((l) => ({ ...l, d: lineDistance(p, l.pts) })).sort((a, b) => a.d - b.d)[0]
     if (nearest && nearest.d < Math.min(13, 6 + 3 * k)) return onSelect(nearest.f, nearest.z)
@@ -330,6 +343,7 @@ export function createMap(canvas, base, onSelect) {
       selection = next
       if (next) focus(next.point)
       else draw()
+      flush()
     },
     fit,
   }
