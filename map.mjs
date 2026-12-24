@@ -20,6 +20,35 @@ function lineDistance(p, points) {
   return best
 }
 
+// A guide joins fragments on one side of one block. Keep the underlying
+// stretches so a tap between them still routes to a qualifying curb.
+export function blockGuides(face) {
+  const axis = face.side === 'West' || face.side === 'East' ? 1 : 0
+  const sorted = face.zones
+    .map((zone) => {
+      const line = zone.line
+      return { zone, points: line[0][axis] > line.at(-1)[axis] ? [...line].reverse() : line }
+    })
+    .sort((a, b) => a.points[0][axis] - b.points[0][axis])
+  const guides = []
+  for (const { zone, points } of sorted) {
+    let guide = guides.at(-1)
+    if (!guide || !!guide.swept !== !!zone.swept) {
+      guide = { face, swept: zone.swept, zones: [], points: [] }
+      guides.push(guide)
+    }
+    guide.zones.push(zone)
+    guide.points.push(...points)
+  }
+  return guides
+}
+
+export function nearestZone(guide, point) {
+  return guide.zones.reduce((best, z) =>
+    lineDistance(point, z.line) < lineDistance(point, best.line) ? z : best,
+  )
+}
+
 export function createMap(canvas, base, onSelect) {
   const ctx = canvas.getContext('2d')
   let w,
@@ -31,6 +60,7 @@ export function createMap(canvas, base, onSelect) {
     plan,
     selection,
     markers,
+    guides,
     lines,
     buildings = []
   const project = ([x, y]) => [(x - cx) * k + w / 2, (y - cy) * k + h / 2]
@@ -68,10 +98,15 @@ export function createMap(canvas, base, onSelect) {
     if (selection) focus(selection.point)
     else fit()
   }
-  function focus([x, y]) {
-    k = Math.max(k, Math.min(2.2, w / 200))
-    cx = x
-    cy = y + Math.min(85, h * 0.26) / k
+  function focus(point) {
+    // Retain the current scale and pan only if the pin would be obscured.
+    const [x, y] = project(point)
+    const card = document.getElementById('detail').getBoundingClientRect()
+    const bottom = Math.min(h, card.top - canvas.getBoundingClientRect().top)
+    const right = y < 165 ? w - 86 : w - 34
+    const safeY = Math.max(60, bottom - 32)
+    if (x < 32 || x > right) cx += (x - w / 2) / k
+    if (y < 52 || y > safeY) cy += (y - (52 + safeY) / 2) / k
     draw()
   }
   function trace(pts) {
@@ -117,33 +152,30 @@ export function createMap(canvas, base, onSelect) {
     stroke('#d5d7d1', streetWidth + 1.5)
     stroke('#fffefa', streetWidth)
     lines = []
-    for (const f of plan.faces) {
-      for (const z of f.zones) {
-        if (!visible(project(z.point), 150 * k)) continue
-        const pts = z.line.map(project)
-        // Separate opposite sides at phone scale. Routing uses the original geometry.
-        const offset = Math.max(0, 4.1 - 5 * k)
-        for (const p of pts) {
-          if (f.side === 'West') p[0] -= offset
-          if (f.side === 'East') p[0] += offset
-          if (f.side === 'South') p[1] += offset
-          if (f.side === 'North') p[1] -= offset
-        }
-        lines.push({ f, z, pts })
-      }
+    const offset = Math.max(0, 4.1 - 5 * k)
+    for (const guide of guides) {
+      const side = guide.face.side
+      const dx = side === 'West' ? -offset : side === 'East' ? offset : 0
+      const dy = side === 'North' ? -offset : side === 'South' ? offset : 0
+      const pts = guide.points.map((point) => {
+        const [x, y] = project(point)
+        return [x + dx, y + dy]
+      })
+      if (pts.some((p) => visible(p, 180 * k))) lines.push({ guide, pts, dx, dy })
     }
-    const width = clamp(3.2 * k + 1, 3, 8)
+    const width = clamp(3.2 * k + 1.5, 3.5, 8)
     for (const swept of [false, true]) {
       ctx.beginPath()
-      for (const item of lines) if (Boolean(item.z.swept) === swept) trace(item.pts)
+      for (const { guide, pts } of lines) if (Boolean(guide.swept) === swept) trace(pts)
       stroke('#fff', width + 1.6)
       stroke(swept ? blue : green, width)
     }
-    if (selection?.zone) {
+    const active = selection?.zone && lines.find((l) => l.guide.zones.includes(selection.zone))
+    if (active) {
       ctx.beginPath()
-      trace(selection.zone.line.map(project))
-      stroke('#fff', 12)
-      stroke(color(selection.zone), 8)
+      trace(active.pts)
+      stroke('#fff', width + 6)
+      stroke(color(selection.zone), width + 3)
     }
 
     const origin = project([0, 0])
@@ -261,7 +293,11 @@ export function createMap(canvas, base, onSelect) {
 
     if (marker) return onSelect(marker.f, marker.f.zones[0])
     const nearest = lines.map((l) => ({ ...l, d: lineDistance(p, l.pts) })).sort((a, b) => a.d - b.d)[0]
-    if (nearest && nearest.d < Math.min(13, 6 + 3 * k)) return onSelect(nearest.f, nearest.z)
+    if (nearest && nearest.d < Math.min(14, 8 + 3 * k)) {
+      const { guide, dx, dy } = nearest
+      const target = unproject([p[0] - dx, p[1] - dy])
+      return onSelect(guide.face, nearestZone(guide, target))
+    }
     const point = unproject(p)
     let best = Infinity,
       street = ''
@@ -334,10 +370,14 @@ export function createMap(canvas, base, onSelect) {
     .catch(() => {})
   return {
     zoom,
-    update(next) {
+    update(next, keepView = false) {
       plan = next
+      guides = plan.faces.flatMap(blockGuides)
       selection = null
-      resize()
+      if (!k || w !== canvas.clientWidth || h !== canvas.clientHeight) resize()
+      else if (keepView) draw()
+      else fit()
+      flush()
     },
     select(next) {
       selection = next

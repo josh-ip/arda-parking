@@ -48,3 +48,13 @@ test('density can change the first pick, and closures exclude an entire block', 
   }
   assert.ok(!plan(closed, wed).faces.some((f) => f.id === first.id))
 })
+
+test('December 29 shows the north side of 18th and respects the adjacent street permit', () => {
+  const date = '2026-12-29'
+  const on18th = (data) => plan(data, date).faces.filter((f) => f.street === '18th' && f.swept === 480)
+  assert.deepEqual(
+    on18th(data).map((f) => [f.id, f.side]),
+    [['874000', 'North']],
+  )
+  assert.ok(on18th({ ...data, alerts: [] }).some((f) => f.id === '875000' && f.side === 'North'))
+})

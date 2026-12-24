@@ -28,3 +28,16 @@ At 7:45 the 8 AM curbs are still off limits. By 9:15 that sweep has aged out of 
 Run `node scripts/coverage.mjs` against the original snapshot to reproduce these counts.
 
 Sources include [SFMTA Digital Curb](https://www.sfmta.com/digital-curb), [curb policies](https://data.sf.gov/d/wntw-x37e), [Public Works street cleaning](https://data.sf.gov/d/yhqp-riqs), [holiday enforcement](https://www.sfmta.com/getting-around/drive-park/holiday-enforcement-schedule), [street-use permits](https://data.sf.gov/d/x8nh-xzn6) and [temporary closures](https://data.sf.gov/d/8x25-yybr).
+
+## Why just one blue block on 18th on Tuesday, December 29?
+
+The [Tuesday street-cleaning schedule](https://data.sf.gov/resource/yhqp-riqs.json?%24select=cnn%2Ccorridor%2Climits%2Cblockside%2Cweekday%2Cfromhour%2Ctohour%2Cweek5&%24where=cnn%20in%20%28%27874000%27%2C%27875000%27%2C%27876000%27%2C%27877000%27%29%20and%20weekday%3D%27Tues%27) covers the north side from Folsom to Mission, including the fifth Tuesday of December. Only one block qualifies for a blue line with the 8 AM–6 PM filter.
+
+| Block on 18th | What the map shows |
+| --- | --- |
+| Treat to Folsom | No Tuesday sweep. Other rules still apply. |
+| Folsom to Shotwell | The north side has eligible stretches after the 6–8 AM sweep. |
+| Shotwell to South Van Ness | The north side has the same sweep. The guide excludes the block because of [street improvement permit 23IE-00514](https://data.sf.gov/resource/x8nh-xzn6.json?%24select=permit_number%2Cpermit_address%2Cpermit_type%2Cstatus%2Cpermit_end_date&permit_number=23IE-00514). A permit may affect only part of a block. |
+| South Van Ness to Mission | The next two blocks have metered parking and no qualifying free stretch for the full stay. |
+
+At an earlier arrival, 6 AM is another common finish. The same eight-week analysis with a 6 AM arrival found at least one nearby 6 AM finish on 36 of 40 weekdays. Those curbs can still be green at 8 AM because two hours have passed.

@@ -5,7 +5,7 @@ const data = JSON.parse(readFileSync(new URL('../data/parking.json', import.meta
 const first = data.checked
 const dates = Array.from({ length: 56 }, (_, i) => shift(first, i))
 console.log(first, 'through', dates.at(-1))
-for (const arrival of [465, 480, 510, 540, 555]) {
+for (const arrival of [360, 465, 480, 510, 540, 555]) {
   const days = dates.map((date) => {
     const { faces, day, picks } = plan(data, date, arrival)
     const eligible = faces.filter((f) => f.walk <= 5 && f.swept)

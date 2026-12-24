@@ -9,8 +9,8 @@
     <link rel="icon" href="./icon.svg" />
     <link rel="preload" href="./font/dm.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preload" href="./data/parking.json" as="fetch" crossorigin />
-    <link rel="stylesheet" href="./app.css" />
-    <script type="module" src="./app.mjs"></script>
+    <link rel="stylesheet" href="./app.css?v=2" />
+    <script type="module" src="./app.mjs?v=2"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -54,18 +54,19 @@
           <img src="./icon.svg" width="42" height="42" alt="" />
           <div>
             <h1>Park near Arda</h1>
-            <p>430 Shotwell St · San Francisco</p>
+            <p>430 Shotwell St<span> · San Francisco</span></p>
           </div>
+          <button id="time" aria-label="Change parking hours">
+            <svg><use href="#clock" /></svg><span>8 AM – 6 PM</span><svg><use href="#down" /></svg>
+          </button>
           <button class="round" id="help" aria-label="About the parking guide">
             <svg><use href="#info" /></svg>
           </button>
         </div>
         <div class="filters">
-          <button id="date" aria-label="Change parking date">
-            <svg><use href="#calendar" /></svg><span>Today</span><svg><use href="#down" /></svg>
-          </button>
-          <button id="time" aria-label="Change parking hours">
-            <svg><use href="#clock" /></svg><span>8 AM – 6 PM</span><svg><use href="#down" /></svg>
+          <div id="dates" role="group" aria-label="Parking date in San Francisco"></div>
+          <button id="date" aria-label="Choose another date from the calendar">
+            <svg><use href="#calendar" /></svg><span></span>
           </button>
         </div>
       </header>
@@ -90,24 +91,30 @@
           </div>
         </div>
         <div class="legend">
-          <span><i class="blue"></i>After sweep</span><span><i></i>Free</span>
+          <span><i class="blue"></i>Free after sweep</span><span><i></i>Free</span>
         </div>
         <span class="credit">DataSF</span>
         <div id="detail" hidden role="region" aria-label="Selected location" aria-live="polite"></div>
       </section>
       <section id="results">
-        <div class="heading">
-          <h2>Best blocks</h2>
-          <span id="day" aria-live="polite"></span>
+        <button id="drawer" aria-controls="list" aria-expanded="false">
+          <strong>Best blocks</strong><span id="summary"></span><svg><use href="#down" /></svg>
+        </button>
+        <div id="list">
+          <div class="heading">
+            <h2>Best blocks</h2>
+            <span id="day" aria-live="polite"></span>
+          </div>
+          <div class="switch" role="group" aria-label="Ranking preference">
+            <button id="sweep" aria-pressed="true">Sweep first</button
+            ><button id="dense" aria-pressed="false">Dense areas</button>
+          </div>
+          <p id="ranking"></p>
+          <p id="notice" hidden></p>
+          <div id="picks" aria-live="polite">Checking curb rules…</div>
+          <p class="foot" id="foot">Tap any block to drop a pin. Check signs before parking.</p>
+          <button id="browse" hidden>All matching blocks</button>
         </div>
-        <div class="switch" role="group" aria-label="Ranking preference">
-          <button id="sweep" aria-pressed="true">Sweep first</button
-          ><button id="dense" aria-pressed="false">Most spaces</button>
-        </div>
-        <p id="notice" hidden></p>
-        <div id="picks" aria-live="polite">Checking curb rules…</div>
-        <p class="foot" id="foot">Tap any block to drop a pin. Check signs before parking.</p>
-        <button id="browse" hidden>All matching blocks</button>
       </section>
     </main>
     <dialog id="plan">
@@ -122,7 +129,9 @@
           <button type="button" data-add="0">Today</button
           ><button type="button" data-add="1">Tomorrow</button>
         </div>
-        <label>Date in San Francisco<input type="date" required id="dateInput" /></label>
+        <label id="calendarField"
+          >Date in San Francisco<input type="date" required id="dateInput"
+        /></label>
         <div class="times">
           <label>Arrive<input id="arrival" type="time" required /></label
           ><label>Leave<input id="departure" type="time" required /></label>
@@ -139,13 +148,15 @@
         </button>
       </div>
       <p>
-        <b>Every colored stretch</b> has general parking for your entire stay, according to the city’s
-        published schedule. No payment or residential permit should be needed. Check the exact curb,
-        driveways and temporary signs when you arrive.
+        <b>Colored lines show which side to try.</b> Each line joins parking stretches on the same block.
+        Gaps can include driveways, loading zones or other restrictions. Tap anywhere on a line for the
+        nearest qualifying stretch and its hours. Always check signs.
       </p>
       <p>
         <i class="blue"></i> <b>After sweep</b> means both city schedules show cleaning ending that
-        morning, at arrival or up to an hour before. It doesn’t confirm that the truck passed.
+        morning, at arrival or up to an hour before. Blue only appears where parking fits your entire
+        visit. Blocks with a street-use permit or closure are excluded. The schedule doesn’t confirm that
+        the truck passed.
       </p>
       <p>
         <i></i> <b>Free</b> means the same parking rules fit without a recent sweep. The opposite side
@@ -153,12 +164,13 @@
       </p>
       <p>
         <b>Sweep first</b> favors recent sweeps and saves the second pick for a dense backup.
-        <b>Most spaces</b> ranks by estimated spaces on that side and within 150 m, favoring a short walk
-        to Arda. Walking times are approximate.
+        <b>Dense areas</b> favors more eligible spaces within 150 m of each pin, extra space on that
+        block side and shorter walks to Arda. Walking times are approximate. There’s no five-minute
+        cutoff.
       </p>
       <p>
-        Tap a line for side and hours, or tap elsewhere to navigate to a pin. A pin alone says nothing
-        about parking. Tap the navigation arrow to open Google Maps.
+        Swipe the date row and tap a day to update the map. Tap Best blocks or swipe up on it for
+        recommendations. Tap elsewhere on the map to drop a pin for Google Maps.
       </p>
       <p>
         <b>Does sweeping help?</b> For an 8 AM–6 PM stay, 36 of 40 weekdays in the

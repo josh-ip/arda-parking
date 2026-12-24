@@ -1,6 +1,6 @@
 import { refreshAlerts } from './alerts.mjs'
 import { today, clock, shift, plan, directions } from './parking.mjs'
-import { createMap } from './map.mjs'
+import { createMap } from './map.mjs?v=2'
 
 const $ = (id) => document.getElementById(id)
 const icon = (name) => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>'
@@ -54,7 +54,7 @@ function go(point, label, full = false) {
     label +
     '" target="_blank" rel="noopener noreferrer">' +
     icon('go') +
-    (full ? 'Open in Google Maps' : 'Maps') +
+    (full ? '<span><span class="long">Open in </span>Google Maps</span>' : 'Maps') +
     '</a>'
   )
 }
@@ -91,7 +91,7 @@ function closeDetail() {
   map.select(null)
 }
 function select(face, zone, point = zone?.point, near = '') {
-  map.select({ face, zone, point })
+  setDrawer(false)
   const detail = $('detail')
   detail.hidden = false
   const label = face ? street(face.street) : 'Dropped pin'
@@ -119,18 +119,102 @@ function select(face, zone, point = zone?.point, near = '') {
         'Parking unverified here</span>') +
     go(point, label, true)
   $('dismiss').onclick = closeDetail
-  if (!document.body.classList.contains('full') && innerWidth < 760) {
-    const box = $('map').getBoundingClientRect()
-    if (box.top < 0 || box.bottom > innerHeight) $('map').scrollIntoView({ block: 'center' })
-  }
+  map.select({ face, zone, point })
 }
 
-function render() {
+const phone = matchMedia('(max-width: 759px)')
+function setDrawer(open) {
+  const expanded = phone.matches && open
+  $('drawer').setAttribute('aria-expanded', String(expanded))
+  $('results').classList.toggle('open', expanded)
+  if (!expanded) $('list').scrollTop = 0
+}
+
+function setupDrawer() {
+  const handle = $('drawer')
+  const isOpen = () => handle.getAttribute('aria-expanded') === 'true'
+  let startY,
+    swiped = false
+  handle.onpointerdown = (e) => {
+    handle.setPointerCapture(e.pointerId)
+    startY = e.clientY
+    swiped = false
+  }
+  handle.onpointerup = (e) => {
+    const dy = e.clientY - startY
+    if (Math.abs(dy) > 18) {
+      swiped = true
+      setDrawer(dy < 0)
+    }
+  }
+  handle.onclick = (e) => {
+    if (!swiped || e.detail === 0) setDrawer(!isOpen())
+    swiped = false
+  }
+  $('map').addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!isOpen()) return
+      e.stopImmediatePropagation()
+      setDrawer(false)
+    },
+    true,
+  )
+  phone.addEventListener('change', () => setDrawer(false))
+}
+
+function dateStrip() {
+  const strip = $('dates')
+  const current = today()
+  const first = date < current || date > shift(current, 55) ? shift(date, -3) : current
+  if (strip.dataset.first !== first || strip.dataset.today !== current) {
+    strip.dataset.first = first
+    strip.dataset.today = current
+    strip.innerHTML = Array.from({ length: 56 }, (_, i) => {
+      const d = shift(first, i)
+      const label = d === current ? 'Today' : weekday(d)
+      return (
+        '<button data-date="' +
+        d +
+        '" aria-label="' +
+        label +
+        ', ' +
+        short(d) +
+        '"><span>' +
+        label +
+        '</span><b>' +
+        String(Number(d.slice(8))) +
+        '</b></button>'
+      )
+    }).join('')
+  }
+  for (const day of strip.children) {
+    const active = day.dataset.date === date
+    day.setAttribute('aria-pressed', String(active))
+    day.tabIndex = active ? 0 : -1
+  }
+  $('date').querySelector('span').textContent = short(date)
+  const chosen = strip.querySelector('[aria-pressed="true"]')
+  const x = chosen.offsetLeft - strip.scrollLeft
+  if (x < 0 || x + chosen.offsetWidth > strip.clientWidth)
+    strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2
+}
+
+function render(keepView = false) {
   results = plan(data, date, arrive, leave, mode)
-  const local = date === today()
-  $('date').querySelector('span').textContent = (local ? 'Today' : weekday(date)) + ', ' + short(date)
+  dateStrip()
+  const recent = results.faces.some((f) => f.swept)
+  const density = mode === 'dense' || !recent
+  $('summary').textContent = !results.faces.length
+    ? 'No matches'
+    : density
+      ? 'Dense areas'
+      : 'Sweep first'
+  $('ranking').textContent = density
+    ? 'We favor more spaces within 150 m of each pin and a shorter walk to Arda. Counts include occupied spaces.'
+    : 'Pick 2 favors more parking within 150 m of the pin.'
   $('time').querySelector('span').textContent = clock(arrive) + ' – ' + clock(leave)
-  $('day').textContent = weekday(date) + ' · ' + clock(arrive) + ' – ' + clock(leave)
+  $('day').textContent = weekday(date) + ', ' + short(date)
   $('sweep').setAttribute('aria-pressed', String(mode === 'sweep'))
   $('dense').setAttribute('aria-pressed', String(mode === 'dense'))
   const notes = []
@@ -139,7 +223,7 @@ function render() {
     notes.push('Holiday schedule. Check posted signs and the SFMTA calendar.')
   if (date > shift(data.asOf, 60) || date < data.asOf)
     notes.push('Outside the current data window. Treat these as estimates only.')
-  if (!results.faces.some((f) => f.swept) && mode === 'sweep')
+  if (!recent && mode === 'sweep')
     notes.push('No recent sweeps for this arrival. Ranked by nearby spaces.')
   $('notice').textContent = notes.join(' ')
   $('notice').hidden = !notes.length
@@ -149,12 +233,16 @@ function render() {
   $('browse').hidden = !results.faces.length
   $('browse').textContent =
     'See all ' + new Set(results.faces.map((f) => f.id)).size + ' matching blocks'
-  $('foot').textContent =
-    'Tap anywhere to drop a pin. Nearby counts estimate total spaces within 150 m. Check signs and availability.'
+  $('foot').textContent = 'Lines connect parking stretches on the same side. Check signs at the curb.'
   $('detail').hidden = true
-  map.update(results)
+  map.update(results, keepView)
 }
-function openEditor() {
+function openEditor(calendar) {
+  $('calendarField').hidden = !calendar
+  $('plan').querySelector('.quick').hidden = !calendar
+  $('plan').querySelector('h2').textContent = calendar
+    ? 'Plan your stay'
+    : 'Parking hours · ' + short(date)
   $('dateInput').value = date
   $('arrival').value = inputTime(arrive)
   $('departure').value = inputTime(leave)
@@ -170,6 +258,7 @@ function search() {
   $('matches').innerHTML = items.map((f, i) => row(f, i, false)).join('') || '<p>No matching blocks.</p>'
 }
 function toggleMap() {
+  setDrawer(false)
   const full = document.body.classList.toggle('full')
   $('expandMap').innerHTML = icon(full ? 'close' : 'expand')
   $('expandMap').setAttribute('aria-label', full ? 'Collapse map' : 'Expand map')
@@ -193,7 +282,22 @@ async function init() {
   }
   describeSources()
   map = createMap($('map'), base, select)
-  $('date').onclick = $('time').onclick = openEditor
+  setupDrawer()
+  $('dates').onclick = (e) => {
+    const d = e.target.closest('[data-date]')?.dataset.date
+    if (!d) return
+    date = d
+    render(true)
+  }
+  $('dates').onkeydown = (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+    e.preventDefault()
+    const day = e.key === 'ArrowLeft' ? e.target.previousElementSibling : e.target.nextElementSibling
+    day?.click()
+    day?.focus({ preventScroll: true })
+  }
+  $('date').onclick = () => openEditor(true)
+  $('time').onclick = () => openEditor(false)
   $('help').onclick = () => $('about').showModal()
   $('browse').onclick = () => {
     $('search').value = ''
@@ -220,7 +324,7 @@ async function init() {
     leave = b
     date = $('dateInput').value
     $('plan').close()
-    render()
+    render(true)
   }
   for (const id of ['picks', 'matches'])
     $(id).onclick = (e) => {
@@ -245,7 +349,8 @@ async function init() {
   $('expandMap').onclick = toggleMap
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
-      if (!$('detail').hidden) closeDetail()
+      if ($('results').classList.contains('open')) setDrawer(false)
+      else if (!$('detail').hidden) closeDetail()
       else if (document.body.classList.contains('full')) toggleMap()
     }
   })
@@ -291,5 +396,6 @@ async function init() {
 }
 init().catch((e) => {
   console.error(e)
+  setDrawer(true)
   $('picks').textContent = 'Couldn’t load the map. Check your connection and reload.'
 })
