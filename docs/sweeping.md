@@ -20,8 +20,8 @@ At 7:45 the 8 AM curbs are still off limits. By 9:15 that sweep has aged out of 
 
 ## How to interpret this
 
-- The model covers December 23, 2026 through February 16, 2027, including holidays. It uses the December 18 curb inventory, with street-use permits and closures checked December 23. It models a repeating schedule, with no field observations.
-- A day counts once if at least one eligible block side is within an estimated five-minute walk of 430 Shotwell. The app uses a grid-distance estimate at 76 m/min. Both the curb policy and Public Works schedule must agree on the end time. We exclude listed overlapping street closures and active street-use permits at the block level.
+- The model covers December 23, 2026 through February 16, 2027, including holidays. It uses the December 18 curb inventory, with street-use permits and closures checked December 23. It models a repeating schedule. No one checked real-time vacancy or sweeping vehicles in the field.
+- A day counts once if at least one eligible block side is within an estimated five-minute walk of 430 Shotwell. The app uses a street-network estimate at 76 m/min, rounded up. Both the curb policy and Public Works schedule must agree on the end time. We exclude listed overlapping street closures and active street-use permits at the block level.
 - Christmas and New Year’s Day have confirmed suspensions. The model also withholds the sweep bonus on January 18 and February 15 as a precaution pending the 2027 calendar.
 - This measures how often a sweep can guide the search. It does not measure the probability of a vacancy, a completed sweep or time saved. Posted restrictions take precedence.
 

@@ -1,4 +1,4 @@
-import { distance } from './parking.mjs'
+import { distance } from './parking.mjs?v=3'
 
 const blue = '#2166ec',
   green = '#069862',
@@ -80,9 +80,9 @@ export function createMap(canvas, base, onSelect) {
       bottom = Math.max(...ys)
     k = Math.max(
       0.23,
-      Math.min(1.65, w / 530, h / 380, (w - 116) / (right - left || 1), (h - 124) / (bottom - top || 1)),
+      Math.min(1.65, w / 530, h / 380, (w - 148) / (right - left || 1), (h - 124) / (bottom - top || 1)),
     )
-    cx = (left + right) / 2 + 14 / k
+    cx = (left + right) / 2 + 6 / k
     cy = (top + bottom) / 2 - 3 / k
     draw()
   }
@@ -105,8 +105,8 @@ export function createMap(canvas, base, onSelect) {
     const bottom = Math.min(h, card.top - canvas.getBoundingClientRect().top)
     const right = y < 165 ? w - 86 : w - 34
     const safeY = Math.max(60, bottom - 32)
-    if (x < 32 || x > right) cx += (x - w / 2) / k
-    if (y < 52 || y > safeY) cy += (y - (52 + safeY) / 2) / k
+    if (x < 32 || x > right) cx += (x - clamp(x, 60, right - 22)) / k
+    if (y < 52 || y > safeY) cy += (y - clamp(y, Math.min(safeY, 82), Math.max(60, safeY - 24))) / k
     draw()
   }
   function trace(pts) {
@@ -248,7 +248,7 @@ export function createMap(canvas, base, onSelect) {
     ctx.fillStyle = 'white'
     ctx.fillText('Arda', labelX, ay + 0.5)
     for (const { f, i, p } of markers) {
-      if (selection && distance(project(selection.point), p) < 42) continue
+      if (selection && distance(project(selection.point), p) < 35) continue
       pin(p, color(f), i + 1)
     }
     if (selection) pin(project(selection.point), selection.zone ? color(selection.zone) : ink)
@@ -287,7 +287,7 @@ export function createMap(canvas, base, onSelect) {
     flush()
     const marker = markers.find(
       (m) =>
-        (!selection || distance(project(selection.point), m.p) >= 42) &&
+        (!selection || distance(project(selection.point), m.p) >= 35) &&
         distance([m.p[0], m.p[1] - 21], p) < 21,
     )
 
@@ -300,15 +300,17 @@ export function createMap(canvas, base, onSelect) {
     }
     const point = unproject(p)
     let best = Infinity,
-      street = ''
-    for (const [name, line] of base.roads) {
+      street = '',
+      block
+    for (const [name, line, id] of base.roads) {
       const d = lineDistance(point, line)
       if (d < best) {
         best = d
         street = name
+        block = id
       }
     }
-    onSelect(null, null, point, best < 65 ? street : '')
+    onSelect(null, null, point, best < 65 ? street : '', best < 15 ? block : null)
   }
   function zoom(factor, at = [w / 2, h / 2], to = at) {
     const before = unproject(at)

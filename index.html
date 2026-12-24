@@ -8,9 +8,9 @@
     <title>Park near Arda · San Francisco</title>
     <link rel="icon" href="./icon.svg" />
     <link rel="preload" href="./font/dm.ttf" as="font" type="font/ttf" crossorigin />
-    <link rel="preload" href="./data/parking.json" as="fetch" crossorigin />
-    <link rel="stylesheet" href="./app.css?v=2" />
-    <script type="module" src="./app.mjs?v=2"></script>
+    <link rel="preload" href="./data/parking.json?v=3" as="fetch" crossorigin />
+    <link rel="stylesheet" href="./app.css?v=3" />
+    <script type="module" src="./app.mjs?v=3"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -97,9 +97,14 @@
         <div id="detail" hidden role="region" aria-label="Selected location" aria-live="polite"></div>
       </section>
       <section id="results">
-        <button id="drawer" aria-controls="list" aria-expanded="false">
-          <strong>Best blocks</strong><span id="summary"></span><svg><use href="#down" /></svg>
-        </button>
+        <div id="bar">
+          <button id="drawer" aria-controls="list" aria-expanded="false">
+            <span id="lead"></span>
+            <strong>Best blocks</strong><span id="summary"></span><svg><use href="#down" /></svg>
+          </button>
+          <div id="shortcut"></div>
+          <button id="next" hidden></button>
+        </div>
         <div id="list">
           <div class="heading">
             <h2>Best blocks</h2>
@@ -107,7 +112,8 @@
           </div>
           <div class="switch" role="group" aria-label="Ranking preference">
             <button id="sweep" aria-pressed="true">Sweep first</button
-            ><button id="dense" aria-pressed="false">Dense areas</button>
+            ><button id="dense" aria-pressed="false">Dense areas</button
+            ><button id="rows" aria-pressed="false">90° parking</button>
           </div>
           <p id="ranking"></p>
           <p id="notice" hidden></p>
@@ -163,14 +169,21 @@
         can have different rules. Zoom in to see both.
       </p>
       <p>
-        <b>Sweep first</b> favors recent sweeps and saves the second pick for a dense backup.
-        <b>Dense areas</b> favors more eligible spaces within 150 m of each pin, extra space on that
-        block side and shorter walks to Arda. Walking times are approximate. There’s no five-minute
-        cutoff.
+        <b>Sweep first</b> looks for a recent sweep, then a short walk and a second area to try.
+        <b>Dense areas</b> weighs space on the chosen side, the length of the best stretch, alternatives
+        within 150 m of the pin and the walk back to Arda. The nearby total includes the chosen stretch.
+        Walk times follow connected streets and exclude crossing delays.
       </p>
       <p>
-        Swipe the date row and tap a day to update the map. Tap Best blocks or swipe up on it for
-        recommendations. Tap elsewhere on the map to drop a pin for Google Maps.
+        <b>90° parking</b> shows only perpendicular rows identified in city aerial photos and checked in
+        Street View. Counts estimate capacity, including occupied spaces. Follow signs and markings for
+        parking direction. Photos may be outdated.
+        <a href="https://github.com/josh-ip/arda-parking/blob/main/docs/layout.md">How we counted</a>
+      </p>
+      <p>
+        Swipe the date row and tap a day to update the map. Tap the bottom bar or swipe up for
+        recommendations. Tap a pin for Street View. Tap elsewhere on the map to drop a pin for Google
+        Maps.
       </p>
       <p>
         <b>Does sweeping help?</b> For an 8 AM–6 PM stay, 36 of 40 weekdays in the
@@ -195,7 +208,12 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <input type="search" id="search" placeholder="Street or cross street" aria-label="Find a street" />
+      <input
+        type="search"
+        id="search"
+        placeholder="Street, cross street or Dandelion"
+        aria-label="Find a street"
+      />
       <div id="matches"></div>
     </dialog>
     <noscript>Enable JavaScript to see parking for your date.</noscript>

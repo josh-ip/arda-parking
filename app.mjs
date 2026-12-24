@@ -1,6 +1,6 @@
 import { refreshAlerts } from './alerts.mjs'
-import { today, clock, shift, plan, directions } from './parking.mjs'
-import { createMap } from './map.mjs?v=2'
+import { today, clock, shift, plan, directions, streetView, constraint } from './parking.mjs?v=3'
+import { createMap } from './map.mjs?v=3'
 
 const $ = (id) => document.getElementById(id)
 const icon = (name) => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>'
@@ -32,11 +32,21 @@ const street = (name) => {
   return escape(name) + (suffix[name] ?? (avenue.includes(name) ? ' Ave' : ' St'))
 }
 const between = (f) => escape(f.a) + ' – ' + escape(f.b)
+const layout = (zone) =>
+  zone.layout === 'perpendicular' ? '90°' : zone.layout === 'diagonal' ? 'Angled' : ''
+const walk = (zone) => '<span class="walk">' + icon('walk') + zone.walk + ' min</span>'
+const capacity = (f) => '~' + f.spaces + ' this side'
+const blockCount = (f) =>
+  f.blockSpaces === f.spaces ? 'One side only' : '~' + f.blockSpaces + ' on block'
+const modeNames = { sweep: 'Sweep first', dense: 'Dense areas', rows: '90° parking' }
 const status = (zone) => 'Sweep ends ' + clock(zone.swept)
 const hours = (zone) =>
-  (zone.from ? clock(zone.from) : 'Midnight') +
-  ' – ' +
-  (zone.until === 1440 ? 'midnight' : clock(zone.until))
+  !zone.from && zone.until === 1440
+    ? 'Free all day'
+    : 'Free ' +
+      (zone.from ? clock(zone.from) : 'Midnight') +
+      ' – ' +
+      (zone.until === 1440 ? 'midnight' : clock(zone.until))
 let data,
   map,
   results,
@@ -54,71 +64,82 @@ function go(point, label, full = false) {
     label +
     '" target="_blank" rel="noopener noreferrer">' +
     icon('go') +
-    (full ? '<span><span class="long">Open in </span>Google Maps</span>' : 'Maps') +
+    (full ? '<span><span class="long">Google </span>Maps</span>' : 'Maps') +
     '</a>'
   )
 }
 
 function row(f, i, rank = true) {
   const title = street(f.street)
-  return (
-    '<div class="row ' +
-    (f.swept ? 'blue' : '') +
-    '"><button data-face="' +
-    results.faces.indexOf(f) +
-    '"><span class="rank">' +
-    (rank ? i + 1 : '') +
-    '</span>' +
-    '<span class="words"><span class="title">' +
-    title +
-    '</span><span class="cross">' +
-    between(f) +
-    ' · ' +
-    f.side +
-    ' side</span>' +
-    '<span class="meta"><span class="badge">' +
-    (f.swept ? status(f) : '~' + f.nearby + ' spaces nearby') +
-    '</span><span>' +
-    icon('walk') +
-    f.walk +
-    ' min</span></span></span></button>' +
-    go(f.point, title + ' between ' + escape(f.a) + ' and ' + escape(f.b)) +
-    '</div>'
+  const type = layout(f.zones[0])
+  const reason = f.swept ? status(f) : capacity(f)
+  const count = f.swept ? capacity(f) : mode === 'dense' ? '~' + f.nearby + ' nearby' : blockCount(f)
+  return `<div class="row ${f.swept ? 'blue' : ''}">
+    <button data-face="${results.faces.indexOf(f)}">
+      <span class="rank">${rank ? i + 1 : ''}</span>
+      <span class="words">
+        <span class="title">${title} ${type ? `<span class="angle">${type}</span>` : ''} ${walk(f)}</span>
+        <span class="cross">${between(f)} · ${f.side} side</span>
+        <span class="meta"><span class="badge">${reason}</span>${count}</span>
+      </span>
+    </button>
+    ${go(f.point, title + ' between ' + escape(f.a) + ' and ' + escape(f.b))}
+  </div>`
+}
+
+function quickPick() {
+  $('next').hidden = true
+  const first = results.picks[0]
+  $('lead').innerHTML = ''
+  $('shortcut').innerHTML = ''
+  if (!first) return
+  const reason = first.swept
+    ? status(first)
+    : layout(first.zones[0])
+      ? layout(first.zones[0]) + ' parking'
+      : capacity(first)
+  $('lead').innerHTML = `<span class="rank ${first.swept ? 'blue' : ''}">1</span>
+    <span class="words"><b>${street(first.street)} · ${first.side}</b>
+    <span>${reason} · ${first.walk} min</span></span>`
+  $('shortcut').innerHTML = go(
+    first.point,
+    street(first.street) + ' between ' + escape(first.a) + ' and ' + escape(first.b),
   )
 }
+
 function closeDetail() {
   $('detail').hidden = true
+  $('next').hidden = true
   map.select(null)
 }
-function select(face, zone, point = zone?.point, near = '') {
+function select(face, zone, point = zone?.point, near = '', block = null) {
   setDrawer(false)
   const detail = $('detail')
   detail.hidden = false
   const label = face ? street(face.street) : 'Dropped pin'
-  detail.innerHTML =
-    '<button class="round" id="dismiss" aria-label="Clear pin">' +
-    icon('close') +
-    '</button><span class="title">' +
-    label +
-    '</span>' +
-    (face
-      ? '<span class="cross">' +
-        between(face) +
-        ' · ' +
-        face.side +
-        ' side</span><span class="meta ' +
-        (zone.swept ? 'blue' : '') +
-        '"><span class="badge">' +
-        (zone.swept ? status(zone) : 'Free') +
-        '</span>' +
-        (zone.swept ? 'Free ' : '') +
-        hours(zone) +
-        '</span>'
-      : '<span class="cross">' +
-        (near ? 'Near ' + escape(near) + ' · ' : '') +
-        'Parking unverified here</span>') +
-    go(point, label, true)
+  const preview = streetView(data, zone || { point })
+  const type = zone && layout(zone)
+  const why = block && constraint(data, results, block, arrive, leave)
+  const info = face
+    ? `
+      <span class="cross">${between(face)} · ${face.side} side</span>
+      <span class="meta ${zone.swept ? 'blue' : ''}">
+        <span class="badge">${zone.swept ? status(zone) : capacity(face)}</span>
+        ${zone.swept ? capacity(face) : blockCount(face)}
+      </span><span class="cross">${hours(zone)}</span>`
+    : `<span class="cross">${near ? 'Near ' + escape(near) + '<br>' : ''}${why ? escape(why) : 'Parking unverified here'}</span>`
+  detail.innerHTML = `<button class="round" id="dismiss" aria-label="Clear pin">${icon('close')}</button>
+    <span class="title">${label} ${type ? `<span class="angle">${type}</span>` : ''} ${zone ? walk(zone) : ''}</span>
+    <a class="preview" href="${preview}" target="_blank" rel="noopener noreferrer">Street View</a>
+    ${info}${go(point, label, true)}`
   $('dismiss').onclick = closeDetail
+  const index = results.picks.findIndex((f) => f.id === face?.id)
+  const backup = index >= 0 ? results.picks[index + 1] : null
+  $('next').hidden = !face || !backup
+  if (face && backup) {
+    $('next').innerHTML = 'If full, try ' + street(backup.street) + ' ' + icon('down')
+    $('next').onclick = () => select(backup, backup.zones[0])
+  }
   map.select({ face, zone, point })
 }
 
@@ -204,25 +225,28 @@ function render(keepView = false) {
   results = plan(data, date, arrive, leave, mode)
   dateStrip()
   const recent = results.faces.some((f) => f.swept)
-  const density = mode === 'dense' || !recent
-  $('summary').textContent = !results.faces.length
-    ? 'No matches'
-    : density
-      ? 'Dense areas'
-      : 'Sweep first'
-  $('ranking').textContent = density
-    ? 'We favor more spaces within 150 m of each pin and a shorter walk to Arda. Counts include occupied spaces.'
-    : 'Pick 2 favors more parking within 150 m of the pin.'
+  const density = mode === 'dense' || !results.picks[0]?.swept
+  const ranking = mode === 'rows' ? mode : density ? 'dense' : 'sweep'
+  $('summary').textContent = results.faces.length ? modeNames[ranking] : 'No matches'
+  $('ranking').textContent = {
+    rows: 'Perpendicular spaces only. Block totals include both sides and parked cars. Follow posted signs.',
+    dense:
+      'More spaces on this side and within 150 m of the pin, balanced against the walk. Counts include parked cars.',
+    sweep:
+      'Start after the sweep, then try a close backup or a denser block. Counts include parked cars.',
+  }[ranking]
+  quickPick()
   $('time').querySelector('span').textContent = clock(arrive) + ' – ' + clock(leave)
   $('day').textContent = weekday(date) + ', ' + short(date)
-  $('sweep').setAttribute('aria-pressed', String(mode === 'sweep'))
-  $('dense').setAttribute('aria-pressed', String(mode === 'dense'))
+  for (const id of Object.keys(modeNames)) $(id).setAttribute('aria-pressed', String(id === mode))
   const notes = []
   if (data.failed) notes.push('Permit check unavailable. Using the ' + data.checked + ' snapshot.')
   if (results.day.full || results.day.daytime || results.day.possible)
     notes.push('Holiday schedule. Check posted signs and the SFMTA calendar.')
   if (date > shift(data.asOf, 60) || date < data.asOf)
     notes.push('Outside the current data window. Treat these as estimates only.')
+  if (recent && mode === 'sweep' && density)
+    notes.push('A closer, denser block outranks the current sweep options.')
   if (!recent && mode === 'sweep')
     notes.push('No recent sweeps for this arrival. Ranked by nearby spaces.')
   $('notice').textContent = notes.join(' ')
@@ -230,9 +254,14 @@ function render(keepView = false) {
   $('picks').innerHTML =
     results.picks.map((f, i) => row(f, i)).join('') ||
     '<p class="foot">No matching blocks. Try changing your hours.</p>'
+  $('drawer').setAttribute(
+    'aria-label',
+    'Best blocks, ' + $('summary').textContent + '. ' + $('lead').innerText,
+  )
   $('browse').hidden = !results.faces.length
   $('browse').textContent =
     'See all ' + new Set(results.faces.map((f) => f.id)).size + ' matching blocks'
+  $('all').querySelector('h2').textContent = mode === 'rows' ? '90° parking' : 'All matching blocks'
   $('foot').textContent = 'Lines connect parking stretches on the same side. Check signs at the curb.'
   $('detail').hidden = true
   map.update(results, keepView)
@@ -251,11 +280,25 @@ function openEditor(calendar) {
 }
 
 function search() {
-  const query = $('search').value.toLowerCase().trim()
+  const query = $('search')
+    .value.toLowerCase()
+    .replace(/\b(st|ave|street|avenue)\b\.?/g, '')
+    .trim()
+  const words = query.split(/\s+/)
   const items = results.faces
-    .filter((f) => [f.street, f.a, f.b].some((s) => s.toLowerCase().includes(query)))
+    .filter((f) => {
+      const names = [f.street, f.a, f.b]
+      if (['2108000', '2109000'].includes(f.id)) names.push('Dandelion Chocolate')
+      return words.every((word) => names.some((s) => s.toLowerCase().includes(word)))
+    })
     .sort((a, b) => a.walk - b.walk || b.spaces - a.spaces)
-  $('matches').innerHTML = items.map((f, i) => row(f, i, false)).join('') || '<p>No matching blocks.</p>'
+  const south =
+    ['shotwell', 'shotwell 19th', 'shotwell 20th', '19th shotwell', '20th shotwell'].includes(query) &&
+    mode !== 'rows' &&
+    constraint(data, results, '11837000', arrive, leave)
+  const note = south ? '<p class="searchNote">Shotwell, 19th – 20th · ' + escape(south) + '</p>' : ''
+  $('matches').innerHTML =
+    note + (items.map((f, i) => row(f, i, false)).join('') || '<p>No matching blocks.</p>')
 }
 function toggleMap() {
   setDrawer(false)
@@ -266,7 +309,7 @@ function toggleMap() {
 
 async function init() {
   const load = async (name) => {
-    const r = await fetch('./data/' + name + '.json')
+    const r = await fetch('./data/' + name + '.json?v=3')
     if (!r.ok) throw Error(name + ' failed to load')
     return r.json()
   }
@@ -333,9 +376,9 @@ async function init() {
       const f = results.faces[+el.dataset.face]
       $('all').close()
       select(f, f.zones[0])
-      $('detail').querySelector('a').focus({ preventScroll: true })
+      if (e.detail === 0) $('detail').querySelector('.go').focus({ preventScroll: true })
     }
-  for (const id of ['sweep', 'dense'])
+  for (const id of Object.keys(modeNames))
     $(id).onclick = () => {
       mode = id
       render()

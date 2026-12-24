@@ -18,13 +18,29 @@ export const clock = (mins) => {
   )
 }
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
-export const directions = (data, p) => {
+function coordinates(data, p) {
   const [lng, lat] = p.map((v, i) => (v / data.scale[i] + data.center[i]).toFixed(6))
+  return lat + '%2C' + lng
+}
+
+export function streetView(data, zone) {
+  const { point, view = point } = zone
+  // Aim obliquely at the selected curb so the row is visible down the block.
+  const bearing = (Math.atan2(point[0] - view[0], view[1] - point[1]) * 180) / Math.PI
+  const heading = zone.view ? Math.round((bearing + 305) % 360) : 0
+  return (
+    'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' +
+    coordinates(data, view) +
+    '&heading=' +
+    heading +
+    '&pitch=-13&fov=100'
+  )
+}
+
+export const directions = (data, p) => {
   return (
     'https://www.google.com/maps/dir/?api=1&destination=' +
-    lat +
-    '%2C' +
-    lng +
+    coordinates(data, p) +
     '&travelmode=driving&dir_action=navigate'
   )
 }
@@ -100,7 +116,11 @@ function available(zone, sweeps, day, arrive, leave) {
       swept = Math.max(swept, r.end)
     }
   }
-  return { ...zone, point: midpoint(zone.line), swept, from, until }
+  const point = midpoint(zone.line)
+  const [x, y] = point
+  const meters = zone.meters ?? Math.abs(x - 0.074 * y) + Math.abs(y + 0.074 * x)
+  const walk = Math.max(1, Math.ceil(meters / 76))
+  return { ...zone, spaces: zone.estimate ?? zone.spaces, point, walk, swept, from, until }
 }
 
 function midpoint(line) {
@@ -129,31 +149,75 @@ export function plan(data, date, arrive = 480, leave = 1080, mode = 'sweep') {
   for (const face of data.faces) {
     if (excluded.has(face.id)) continue
     const sweeps = intervals(face.sweeps, day)
-    const zones = face.zones.map((z) => available(z, sweeps, day, arrive, leave)).filter(Boolean)
+    let zones = face.zones.map((z) => available(z, sweeps, day, arrive, leave)).filter(Boolean)
+    if (mode === 'rows') zones = zones.filter((z) => z.layout === 'perpendicular')
     if (!zones.length) continue
-    zones.sort((a, b) => b.swept - a.swept || b.spaces - a.spaces)
-    const point = zones[0].point
-    const [x, y] = point
-    const walk = Math.max(1, Math.round((Math.abs(x - 0.074 * y) + Math.abs(y + 0.074 * x)) / 76))
+    zones.sort(
+      (a, b) => (mode === 'sweep' && b.swept - a.swept) || b.spaces - a.spaces || a.walk - b.walk,
+    )
+    const { point, walk, swept } = zones[0]
     const spaces = zones.reduce((sum, z) => sum + z.spaces, 0)
-    faces.push({ ...face, point, walk, spaces, zones, swept: zones[0].swept })
+    faces.push({ ...face, point, walk, spaces, zones, swept })
   }
+  const totals = new Map()
+  for (const f of faces) totals.set(f.id, (totals.get(f.id) || 0) + f.spaces)
   const allZones = faces.flatMap((f) => f.zones)
   for (const f of faces) {
+    f.blockSpaces = totals.get(f.id)
     // Count adjacent options once per physical stretch, with a 150 m radius.
     f.nearby = allZones.reduce((sum, g) => sum + (distance(f.point, g.point) <= 150 ? g.spaces : 0), 0)
-    f.density = f.nearby * 0.28 + Math.min(f.spaces, 25) * 1.2 - f.walk * 5
-    f.fresh = f.swept ? 68 - (arrive - f.swept) * 0.6 - f.walk * 2 : 0
+    // Prioritize a good first pass. Separated short curb cuts are less
+    // useful than a long run, even if the side totals are identical.
+    f.density =
+      f.nearby * 0.22 +
+      Math.min(f.spaces, 32) * 1.25 +
+      Math.min(f.zones[0].spaces, 20) * 0.85 -
+      f.walk * 5.5
+    f.fresh = f.swept ? 68 - (arrive - f.swept) * 0.27 - f.walk * 2 : 0
   }
   const picks = []
   for (let i = 0; i < 3; i++) {
-    // In sweep mode, reserve the second choice for a dense, close fallback.
-    const score = (f) => f.density + (mode === 'sweep' && i !== 1 ? Math.max(0, f.fresh) : 0)
+    const sweepFirst = mode === 'sweep' && (i === 0 || Boolean(picks[0]?.swept))
+    // Keep an easy backup by Arda even if it sits around the corner
+    // from the sweep. Use the last slot for another area with more curb.
+    const closeBackup = sweepFirst && i === 1
+    const spacing = closeBackup ? 75 : mode === 'rows' ? 95 : 145
+    const score = (f) => {
+      if (closeBackup) return f.density - f.walk * 6
+      if (sweepFirst) return f.density + Math.max(0, f.fresh) * (i === 0 ? 1 : 0.3)
+      return f.density - (picks.some((p) => p.street === f.street) ? 12 : 0)
+    }
     const eligible = faces.filter((f) =>
-      picks.every((p) => p.id !== f.id && distance(p.point, f.point) >= 145),
+      picks.every((p) => p.id !== f.id && distance(p.point, f.point) >= spacing),
     )
     eligible.sort((a, b) => score(b) - score(a) || a.walk - b.walk || a.id.localeCompare(b.id))
     if (eligible.length) picks.push(eligible[0])
   }
-  return { day, faces, picks }
+  return { day, faces, picks, excluded }
+}
+
+// For an uncolored street, explain block-wide exclusions without claiming
+// the exact position of a dropped pin is a parking space.
+export function constraint(data, results, id, arrive, leave) {
+  if (results.excluded.has(id)) return 'Listed street-use permit or closure'
+  const faces = data.faces.filter((f) => f.id === id)
+  if (!faces.length || results.faces.some((f) => f.id === id)) return ''
+  const zones = faces.flatMap((f) => f.zones)
+  const limits = new Set()
+  for (const z of zones) {
+    if (!z.permit) continue
+    const policy = z.rules.find((r) => r[0] === 'rpp')
+    if (!policy) continue
+    if (!intervals([policy], results.day).some((r) => r.start < leave && r.end > arrive)) continue
+    const [area, hours] = z.permit
+    limits.add(
+      hours + '-hour limit without Permit ' + area + ' · ' + clock(policy[2]) + '–' + clock(policy[3]),
+    )
+  }
+  if (limits.size === 1) return [...limits][0]
+  if (
+    faces.every((f) => intervals(f.sweeps, results.day).some((r) => r.start < leave && r.end > arrive))
+  )
+    return 'Sweeping during your stay'
+  return ''
 }
